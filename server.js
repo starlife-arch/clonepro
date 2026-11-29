@@ -53,6 +53,9 @@ route(app, 'post', '/api/admin-support-action', './server-handlers/admin-support
 route(app, 'post', '/api/printpay-stk-push',        './server-handlers/printpay-stk-push.js');
 route(app, 'post', '/api/printpay-check-status',    './server-handlers/printpay-check-status.js');
 route(app, 'post', '/api/withdrawal-fee-stk',       './server-handlers/withdrawal-fee-stk.js');
+// AvenPay's configured production callback endpoint.
+route(app, 'post', '/api/avenpay-webhook',          './server-handlers/printpay-webhook.js');
+// Keep the legacy path temporarily for deployments or provider settings not yet updated.
 route(app, 'post', '/api/printpay-webhook',         './server-handlers/printpay-webhook.js');
 route(app, 'post', '/api/send-telegram',            './server-handlers/send-telegram.js');
 route(app, 'post', '/api/send-email',               './server-handlers/send-email.js');
