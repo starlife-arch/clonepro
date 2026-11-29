@@ -50,10 +50,10 @@ route(app, 'get', '/api/admin-support-data', './server-handlers/admin-support-da
 route(app, 'post', '/api/admin-support-action', './server-handlers/admin-support-action.js');
 
 // All routes
-route(app, 'post', '/api/printpay-stk-push',        './server-handlers/printpay-stk-push.js');
-route(app, 'post', '/api/printpay-check-status',    './server-handlers/printpay-check-status.js');
+route(app, 'post', '/api/avenpay-stk-push',        './server-handlers/avenpay-stk-push.js');
+route(app, 'post', '/api/avenpay-check-status',    './server-handlers/avenpay-check-status.js');
 route(app, 'post', '/api/withdrawal-fee-stk',       './server-handlers/withdrawal-fee-stk.js');
-route(app, 'post', '/api/printpay-webhook',         './server-handlers/printpay-webhook.js');
+route(app, 'post', '/api/avenpay-webhook',         './server-handlers/avenpay-webhook.js');
 route(app, 'post', '/api/send-telegram',            './server-handlers/send-telegram.js');
 route(app, 'post', '/api/send-email',               './server-handlers/send-email.js');
 route(app, 'post', '/api/send-email-proxy',         './server-handlers/send-email-proxy.js');
