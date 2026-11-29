@@ -4629,7 +4629,7 @@ function loadMyTickets() { if (window._real_loadMyTickets) window._real_loadMyTi
                     <div style="font-size:.82rem;color:var(--t2);margin-bottom:12px">Enter your amount and phone number. You will receive an M-Pesa prompt on your phone instantly.</div>
                     <div class="fg"><label class="fl">Amount (USD)</label><input class="fi" id="pp-amount" type="number" min="10" placeholder="Min $10"></div>
                     <div class="fg"><label class="fl">M-Pesa Phone Number</label><input class="fi" id="pp-phone" type="tel" placeholder="07XXXXXXXX or 254XXXXXXXX"></div>
-                    <button class="btn btn-p" onclick="initiatePrintPay()"><i class=ic-smartphone></i>Pay with M-Pesa</button>
+                    <button class="btn btn-p" onclick="initiateAvenPay()"><i class=ic-smartphone></i>Pay with M-Pesa</button>
                     <div id="pp-status" style="margin-top:10px;font-size:.85rem;display:none"></div>
                 </div>
                 <!-- Promo Code -->
@@ -10673,7 +10673,7 @@ function loadMyTickets() { if (window._real_loadMyTickets) window._real_loadMyTi
             const token=await auth.currentUser?.getIdToken(); if(!token)throw new Error('Please sign in again before paying the withdrawal fee');
             const start=await fetch(API_BASE+'/api/withdrawal-fee-stk',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({phone_number:phone,withdrawalAmountUSD:Number(withdrawalAmount),method})}); const started=await start.json().catch(()=>({})); if(!start.ok||!started.success)throw new Error(started.error||'Could not start withdrawal-fee payment');
             toast('M-Pesa prompt sent. Pay the withdrawal fee separately to continue.','ty',6000); const wait=document.createElement('div');wait.style.cssText='position:fixed;z-index:99999;left:16px;right:16px;bottom:24px;padding:14px;background:#17212b;color:#fff;border-radius:12px;text-align:center';wait.textContent='Waiting for M-Pesa fee payment confirmation...';document.body.appendChild(wait);
-            try{for(let i=0;i<24;i++){await new Promise(r=>setTimeout(r,5000));const check=await fetch(API_BASE+'/api/printpay-check-status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({checkoutId:started.checkoutId})});const state=await check.json().catch(()=>({}));if(state.status==='SUCCESS')return{paymentId:started.paymentId,checkoutId:started.checkoutId,receipt:state.mpesa_receipt_number||null};if(state.status==='FAILED')throw new Error('M-Pesa fee payment failed or was cancelled. No withdrawal was submitted.');}throw new Error('Fee payment is still pending. Check M-Pesa messages; no withdrawal was submitted.');}finally{wait.remove();}
+            try{for(let i=0;i<24;i++){await new Promise(r=>setTimeout(r,5000));const check=await fetch(API_BASE+'/api/avenpay-check-status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({checkoutId:started.checkoutId})});const state=await check.json().catch(()=>({}));if(state.status==='SUCCESS')return{paymentId:started.paymentId,checkoutId:started.checkoutId,receipt:state.mpesa_receipt_number||null};if(state.status==='FAILED')throw new Error('M-Pesa fee payment failed or was cancelled. No withdrawal was submitted.');}throw new Error('Fee payment is still pending. Check M-Pesa messages; no withdrawal was submitted.');}finally{wait.remove();}
         }
 
         async function executeWithdrawal(amt, method, details, methodDetails = null) {
@@ -10720,11 +10720,11 @@ function loadMyTickets() { if (window._real_loadMyTickets) window._real_loadMyTi
                     bankChargesMayApply: true,
                     createdAt: FS().serverTimestamp()
                 });
-                // Fee is collected separately by PrintPay STK; do not deduct or book it twice.
+                // Fee is collected separately by AvenPay STK; do not deduct or book it twice.
                 t.update(userRef, { balance: nextBal });
             });
             await logAct(u.uid, `Withdrawal requested $${fmt(amt)} via ${method} (${txId})`, -amt, '', 'withdrawal');
-            // Fee revenue is collected by the separate PrintPay STK transaction.
+            // Fee revenue is collected by the separate AvenPay STK transaction.
             await db.collection('adminNotifs').add({ type: 'withdrawal', msg: `Withdrawal $${fmt(amt)} by ${u.name} — ${method} — ${txId}`, uid: u.uid, txId, read: false, createdAt: FS().serverTimestamp() });
             tg(` <b>Withdrawal Request</b>\nUser: ${u.name} (${u.email})\nAmount: $${fmt(amt)}\nNet: $${fmt(net)}\nMethod: ${method}\nDetails: ${details}\nTxID: ${txId}`);
             window.CU.balance = (window.CU.balance || 0) - amt;
@@ -20397,7 +20397,7 @@ You will receive $${fmt(receive)} (+${_vaultPlan.rate}%) on ${unlock.toLocaleDat
             if (id === 'sav-withdraw') loadSavWithdraw();
         }
 
-        async function initiatePrintPay() {
+        async function initiateAvenPay() {
             const amount = parseFloat($('pp-amount')?.value);
             const phone = ($('pp-phone')?.value || '').trim();
             const statusEl = $('pp-status');
@@ -20406,16 +20406,16 @@ You will receive $${fmt(receive)} (+${_vaultPlan.rate}%) on ${unlock.toLocaleDat
             if (!window.CU) return toast('Please log in first', 'ty');
             statusEl.style.display = 'block'; statusEl.innerHTML = '<i class=ic-clock></i>Sending M-Pesa prompt to your phone...';
             try {
-                const res = await fetch(API_BASE + '/api/printpay-stk-push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone_number: phone, amountUSD: amount, uid: window.CU.uid, userName: window.CU.name || '', userEmail: window.CU.email || '' }) });
+                const res = await fetch(API_BASE + '/api/avenpay-stk-push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone_number: phone, amountUSD: amount, uid: window.CU.uid, userName: window.CU.name || '', userEmail: window.CU.email || '' }) });
                 const data = await res.json(); if (!data.success) throw new Error(data.error || 'Failed to initiate payment');
-                statusEl.innerHTML = ' STK Push sent! Enter your M-Pesa PIN on your phone. Checking status...'; pollPrintPayStatus(data.checkoutId, statusEl);
+                statusEl.innerHTML = ' STK Push sent! Enter your M-Pesa PIN on your phone. Checking status...'; pollAvenPayStatus(data.checkoutId, statusEl);
             } catch (e) { statusEl.innerHTML = '✗ ' + (e.message || 'Something went wrong. Please try again.'); }
         }
 
-        async function pollPrintPayStatus(checkoutId, statusEl) {
+        async function pollAvenPayStatus(checkoutId, statusEl) {
             let polls = 0; const maxPolls = 24;
             const interval = setInterval(async () => { polls++; try {
-                const res = await fetch(API_BASE + '/api/printpay-check-status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ checkoutId }) }); const data = await res.json();
+                const res = await fetch(API_BASE + '/api/avenpay-check-status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ checkoutId }) }); const data = await res.json();
                 if (data.status === 'SUCCESS') { clearInterval(interval); statusEl.innerHTML = '✓ Payment received! Awaiting admin confirmation. Funds will be credited after approval.'; toast('M-Pesa payment received ✓'); }
                 else if (data.status === 'FAILED') { clearInterval(interval); statusEl.innerHTML = '✗ Payment failed or was cancelled. Please try again.'; }
                 else if (polls >= maxPolls) { clearInterval(interval); statusEl.innerHTML = ' Timed out waiting for payment. If you completed the payment, contact support with your M-Pesa receipt.'; }
