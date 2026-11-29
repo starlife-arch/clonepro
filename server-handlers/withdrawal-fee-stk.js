@@ -1,9 +1,11 @@
 import { getDb, admin } from './_lib/firebase.js';
 
 function normalizePhone(value) {
-  const phone = String(value || '').replace(/\\s+/g, '');
-  if (/^(07|01)\\d{8}$/.test(phone)) return '254' + phone.slice(1);
-  if (/^254\\d{9}$/.test(phone)) return phone;
+  // Accept 0740276456, 740276456, 254740276456, +254740276456, "0740 276 456", "+254-740-276-456"
+  const digits = String(value || '').replace(/\D/g, '');
+  if (/^0[17]\d{8}$/.test(digits)) return `254${digits.slice(1)}`;
+  if (/^254[17]\d{8}$/.test(digits)) return digits;
+  if (/^[17]\d{8}$/.test(digits)) return `254${digits}`;
   throw new Error('Enter a valid Kenyan M-Pesa phone number');
 }
 
@@ -11,7 +13,7 @@ export default async function handler(req, res) {
   let paymentRef = null;
   try {
     if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Method not allowed' });
-    const match = /^Bearer\\s+(.+)$/i.exec(String(req.headers.authorization || ''));
+    const match = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization || ''));
     if (!match) return res.status(401).json({ success: false, error: 'Sign in is required' });
     const decoded = await admin.auth().verifyIdToken(match[1]);
     const uid = decoded.uid;
