@@ -15,48 +15,60 @@ async function sendPaymentReceivedEmail(deposit) {
 async function netlifyHandler(req) {
   if (req.method !== 'POST') return new Response(JSON.stringify({ received: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   try {
-    const { checkout_id, status, mpesa_receipt, amount, result_code } = await req.json();
+    const { checkout_id, status: callbackStatus } = await req.json();
     if (!checkout_id) return new Response(JSON.stringify({ received: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+    // Never trust a browser/client supplied success state. Confirm the transaction directly with AvenPay.
+    const verifiedResponse = await fetch(`https://www.avenpay.co.ke/api/stk_push?check_status=${encodeURIComponent(checkout_id)}`);
+    const verified = await verifiedResponse.json().catch(() => ({}));
+    if (!verifiedResponse.ok) throw new Error(verified.error || verified.message || 'AvenPay transaction verification failed');
+    const status = String(verified.status || callbackStatus || '').toUpperCase();
+    const successful = status === 'SUCCESS' && Number(verified.result_code) === 0;
+    const failed = status === 'FAILED' || status === 'FAILURE';
+
     const db = getDb();
-    // Withdrawal-fee STK payments are separate from customer deposits.
     const feePayments = await db.collection('withdrawalFeePayments').where('checkoutId', '==', checkout_id).limit(1).get();
     if (!feePayments.empty) {
-      const feeRef = feePayments.docs[0].ref;
-      if (status === 'SUCCESS' && Number(result_code) === 0) await feeRef.update({ status: 'paid', mpesaReceipt: mpesa_receipt || null, paidAt: admin.firestore.FieldValue.serverTimestamp() });
-      else if (status === 'FAILED') await feeRef.update({ status: 'failed', failedAt: admin.firestore.FieldValue.serverTimestamp() });
+      const feeDoc = feePayments.docs[0];
+      const fee = feeDoc.data();
+      if (successful && Number(verified.amount) === Number(fee.amountKES)) {
+        await db.runTransaction(async tx => {
+          const fresh = await tx.get(feeDoc.ref);
+          if (fresh.exists && fresh.data().status !== 'paid') {
+            tx.update(feeDoc.ref, { status: 'paid', mpesaReceipt: verified.mpesa_receipt || verified.mpesa_receipt_number || null, paidAt: admin.firestore.FieldValue.serverTimestamp() });
+          }
+        });
+      } else if (failed && fee.status !== 'paid') {
+        await feeDoc.ref.update({ status: 'failed', failedAt: admin.firestore.FieldValue.serverTimestamp() });
+      }
       return new Response(JSON.stringify({ received: true, type: 'withdrawal_fee' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
-    // Check Firestore first
-    let ref = null;
-    let deposit = null;
+
     const deposits = await db.collection('deposits').where('checkoutId', '==', checkout_id).limit(1).get();
-    if (!deposits.empty) {
-      ref = deposits.docs[0].ref;
-      deposit = deposits.docs[0].data();
-    } else {
-      // Fallback: check PostgreSQL and create Firestore doc if found
-      try {
-        const { query } = await import('./_lib/postgres.js');
-        const { rows } = await query('SELECT * FROM deposits WHERE checkout_id = $1 LIMIT 1', [checkout_id]);
-        if (rows.length > 0) {
-          const row = rows[0];
-          ref = db.collection('deposits').doc(row.id);
-          deposit = { uid: row.user_id, userName: '', userEmail: '', amountUSD: Number(row.amount), amountKES: Number(row.amount_kes) };
-          await ref.set({ ...deposit, checkoutId: checkout_id, method: 'M-Pesa (PrintPay)', status: 'pending', createdAt: admin.firestore.FieldValue.serverTimestamp() });
+    if (deposits.empty) return new Response(JSON.stringify({ received: true, ignored: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const depositDoc = deposits.docs[0];
+    const deposit = depositDoc.data();
+    if (successful && Number(verified.amount) === Number(deposit.amountKES)) {
+      let newlyPaid = false;
+      await db.runTransaction(async tx => {
+        const fresh = await tx.get(depositDoc.ref);
+        if (fresh.exists && !['awaiting_approval', 'approved'].includes(fresh.data().status)) {
+          tx.update(depositDoc.ref, { status: 'awaiting_approval', mpesaReceipt: verified.mpesa_receipt || verified.mpesa_receipt_number || null, paidAt: admin.firestore.FieldValue.serverTimestamp() });
+          newlyPaid = true;
         }
-      } catch (pgErr) { console.warn('[printpay-webhook] PG fallback failed:', pgErr.message); }
+      });
+      if (newlyPaid) {
+        await Promise.allSettled([
+          sendTelegramMessage(`💚 New AvenPay M-Pesa deposit received!\\nUser: ${deposit.userName}\\nAmount: KES ${verified.amount} ($${deposit.amountUSD})\\nReceipt: ${verified.mpesa_receipt || verified.mpesa_receipt_number || 'N/A'}\\nAwaiting admin approval.`),
+          sendPaymentReceivedEmail(deposit)
+        ]);
+      }
+    } else if (failed && deposit.status !== 'awaiting_approval' && deposit.status !== 'approved') {
+      await depositDoc.ref.update({ status: 'failed', failedAt: admin.firestore.FieldValue.serverTimestamp() });
     }
-    if (!ref || !deposit) return new Response(JSON.stringify({ received: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    if (status === 'SUCCESS' && Number(result_code) === 0) {
-      await ref.update({ status: 'awaiting_approval', mpesaReceipt: mpesa_receipt, paidAt: admin.firestore.FieldValue.serverTimestamp() });
-      await Promise.allSettled([
-        sendTelegramMessage(`💚 New M-Pesa deposit received!\nUser: ${deposit.userName}\nAmount: KES ${amount} ($${deposit.amountUSD})\nReceipt: ${mpesa_receipt}\nAwaiting admin approval.`),
-        sendPaymentReceivedEmail(deposit)
-      ]);
-    } else if (status === 'FAILED') {
-      await ref.update({ status: 'failed', failedAt: admin.firestore.FieldValue.serverTimestamp() });
-    }
-  } catch (error) { console.error('[printpay-webhook] failed', error); }
+  } catch (error) {
+    console.error('[avenpay-webhook] failed', error);
+  }
   return new Response(JSON.stringify({ received: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
