@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import nodemailer from 'nodemailer';
+import { sendMail } from './mailer.js';
 import { getDb, admin } from './firebase.js';
 import { resolveSender } from './senders.js';
 
@@ -91,11 +91,7 @@ function generateBackupCodes(count = 8) {
 
 async function sendSecurityEmail(to, name, subject, message) {
   if (!to) return;
-  const transporter = nodemailer.createTransport({
-    host: 'smtp-relay.brevo.com', port: 587, secure: false,
-    auth: { user: process.env.BREVO_SMTP_USER, pass: process.env.BREVO_SMTP_PASS },
-  });
-  await transporter.sendMail({
+  await sendMail({
     from: resolveSender('noreply'), to, subject,
     html: `<p>Hello ${name || 'Member'},</p><p>${message}</p><p>Starlife Advert</p>`,
     text: `Hello ${name || 'Member'},\n\n${message}\n\nStarlife Advert`,
