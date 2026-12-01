@@ -1,7 +1,7 @@
 // API send-email handler
 // Uses Nodemailer + Brevo SMTP (transactional emails)
 
-import nodemailer from 'nodemailer';
+import { sendMail } from './_lib/mailer.js';
 import { formatSender, resolveSender, senderNameForAddress } from './_lib/senders.js';
 
 
@@ -128,17 +128,6 @@ export async function netlifyHandler(req, context) {
   if (!to) {
     return new Response('Missing recipient', { status: 400 });
   }
-
-  // 2. Create SMTP transporter using Brevo
-  const transporter = nodemailer.createTransport({
-    host: 'smtp-relay.brevo.com',
-    port: 587,
-    secure: false, // true for 465, false for other ports
-    auth: {
-      user: process.env.BREVO_SMTP_USER,
-      pass: process.env.BREVO_SMTP_PASS,
-    },
-  });
 
   // 3. Define email subject and HTML based on type
   const esc = (value = '') => String(value)
@@ -1001,7 +990,7 @@ export async function netlifyHandler(req, context) {
 
   // 4. Send the email
   try {
-    await transporter.sendMail({
+    await sendMail({
       from: hardcodedSender(type) || resolveSender(fromKey || DEFAULT_FROM_KEY_FOR_TYPE[type] || 'noreply'),
       to,
       subject,
