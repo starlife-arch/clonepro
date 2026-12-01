@@ -10,7 +10,7 @@ function toDate(value) {
 
 async function sendLoanEmail(type, to, data) {
   if (!to) return;
-  const siteUrl = process.env.URL || process.env.SITE_URL || 'http://localhost:8888';
+  const siteUrl = process.env.RENDER_EXTERNAL_URL || process.env.URL || process.env.SITE_URL || 'http://localhost:8888';
   const response = await fetch(`${siteUrl}/api/send-email`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-token': process.env.EMAIL_API_TOKEN || '' },
