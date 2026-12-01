@@ -59,7 +59,7 @@ async function netlifyHandler(req) {
       });
       if (newlyPaid) {
         await Promise.allSettled([
-          sendTelegramMessage(`💚 New AvenPay M-Pesa deposit received!\\nUser: ${deposit.userName}\\nAmount: KES ${verified.amount} ($${deposit.amountUSD})\\nReceipt: ${verified.mpesa_receipt || verified.mpesa_receipt_number || 'N/A'}\\nAwaiting admin approval.`),
+          sendTelegramMessage(`💚 New AvenPay M-Pesa deposit received!\nUser: ${deposit.userName}\nAmount: KES ${verified.amount} ($${deposit.amountUSD})\nReceipt: ${verified.mpesa_receipt || verified.mpesa_receipt_number || 'N/A'}\nAwaiting admin approval.`),
           sendPaymentReceivedEmail(deposit)
         ]);
       }
