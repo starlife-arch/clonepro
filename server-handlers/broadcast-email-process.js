@@ -1,4 +1,4 @@
-import nodemailer from 'nodemailer';
+import { sendMail } from './_lib/mailer.js';
 import { admin, initFirebase, json, personalizeMessage, updateBroadcastLog } from './_lib/broadcast-email.js';
 import { resolveSender } from './_lib/senders.js';
 
@@ -9,13 +9,6 @@ async function netlifyHandler() {
     const db = initFirebase();
     const snap = await db.collection('emailBroadcastQueue').where('status', '==', 'pending').limit(PROCESS_LIMIT).get();
     if (snap.empty) return json({ success: true, processed: 0 });
-
-    const transporter = nodemailer.createTransport({
-      host: 'smtp-relay.brevo.com',
-      port: 587,
-      secure: false,
-      auth: { user: process.env.BREVO_SMTP_USER, pass: process.env.BREVO_SMTP_PASS },
-    });
 
     const touchedBroadcasts = new Map();
     let sent = 0;
@@ -36,7 +29,7 @@ async function netlifyHandler() {
         const fromEmail = item.fromKey === 'maintenance'
           ? '"Starlife Advert" <noreply@starlifeadvert.com>'
           : resolveSender(item.fromKey || 'broadcast');
-        await transporter.sendMail({
+        await sendMail({
           from: fromEmail,
           to: item.email,
           subject: item.subject || 'Untitled broadcast',
