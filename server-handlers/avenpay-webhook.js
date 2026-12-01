@@ -1,12 +1,11 @@
-import nodemailer from 'nodemailer';
+import { sendMail } from './_lib/mailer.js';
 import { getDb, admin } from './_lib/firebase.js';
 import { sendTelegramMessage } from './_lib/telegram.js';
 import { runNetlifyHandler } from './_lib/vercel-adapter.js';
 
 async function sendPaymentReceivedEmail(deposit) {
   if (!deposit.userEmail) return;
-  const transporter = nodemailer.createTransport({ host: 'smtp-relay.brevo.com', port: 587, secure: false, auth: { user: process.env.BREVO_SMTP_USER, pass: process.env.BREVO_SMTP_PASS } });
-  await transporter.sendMail({
+  await sendMail({
     from: 'deposits@starlifeadvert.com', to: deposit.userEmail, subject: 'M-Pesa Payment Received',
     text: `Hello ${deposit.userName || 'Member'}, we received your M-Pesa payment. It is awaiting admin confirmation and your funds will be credited once approved.`
   });
@@ -59,7 +58,7 @@ async function netlifyHandler(req) {
       });
       if (newlyPaid) {
         await Promise.allSettled([
-          sendTelegramMessage(`💚 New AvenPay M-Pesa deposit received!\nUser: ${deposit.userName}\nAmount: KES ${verified.amount} ($${deposit.amountUSD})\nReceipt: ${verified.mpesa_receipt || verified.mpesa_receipt_number || 'N/A'}\nAwaiting admin approval.`),
+          sendTelegramMessage(`💚 New AvenPay M-Pesa deposit received!\\nUser: ${deposit.userName}\\nAmount: KES ${verified.amount} ($${deposit.amountUSD})\\nReceipt: ${verified.mpesa_receipt || verified.mpesa_receipt_number || 'N/A'}\\nAwaiting admin approval.`),
           sendPaymentReceivedEmail(deposit)
         ]);
       }
