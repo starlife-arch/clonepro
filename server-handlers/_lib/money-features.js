@@ -3,7 +3,7 @@ import { sendTelegramMessage } from './telegram.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const cents = (n) => Math.round(Number(n || 0) * 100) / 100;
-const siteUrl = () => process.env.URL || process.env.SITE_URL || 'https://starlifeadvert.netlify.app';
+const siteUrl = () => process.env.RENDER_EXTERNAL_URL || process.env.URL || process.env.SITE_URL || 'https://starlifeadvert.netlify.app';
 const money = (n) => `$${cents(n).toFixed(2)}`;
 
 
