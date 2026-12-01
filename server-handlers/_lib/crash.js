@@ -1,6 +1,6 @@
 import { getDb, admin, json, cents, todayKey } from './predictions.js';
 
-const siteUrl = () => process.env.URL || process.env.SITE_URL || 'https://starlifeadvert.netlify.app';
+const siteUrl = () => process.env.RENDER_EXTERNAL_URL || process.env.URL || process.env.SITE_URL || 'https://starlifeadvert.netlify.app';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function generateCrashPoint() {
