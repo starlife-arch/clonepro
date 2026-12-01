@@ -183,7 +183,7 @@ async function netlifyHandler(req, context) {
         ticketDocId = ticketRef.id;
         if (userEmail) {
           try {
-            await fetch(`${process.env.URL || process.env.SITE_URL}/api/send-email`, {
+            await fetch(`${process.env.RENDER_EXTERNAL_URL || process.env.URL || process.env.SITE_URL}/api/send-email`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'x-api-token': process.env.EMAIL_API_TOKEN || '' },
               body: JSON.stringify({
