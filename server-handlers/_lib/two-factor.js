@@ -92,7 +92,7 @@ function generateBackupCodes(count = 8) {
 async function sendSecurityEmail(to, name, subject, message) {
   if (!to) return;
   const transporter = nodemailer.createTransport({
-    host: 'smtp-relay.brevo.com', port: 587, secure: false,
+    host: 'smtp-relay.brevo.com', port: Number(process.env.SMTP_PORT || 2525), secure: false,
     auth: { user: process.env.BREVO_SMTP_USER, pass: process.env.BREVO_SMTP_PASS },
   });
   await transporter.sendMail({
