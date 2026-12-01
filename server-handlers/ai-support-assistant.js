@@ -278,9 +278,137 @@ async function netlifyHandler(req, context) {
   });
 };
 
+// ========== LIVE PLATFORM FACTS ==========
+// Values an admin can change (fees, withdrawal hours, payment methods) are read from Firestore
+// so the AI never quotes stale numbers. Defaults below match the app's own defaults.
+const FACT_DEFAULTS = {
+  withdrawMinAmount: 10,
+  withdrawMaxAmount: 100000,
+  withdrawFeeRate: 0.0549,
+  transferFeeRate: 0.05,
+  investmentDailyRate: 0.02,
+  allowedDays: ['mon', 'tue', 'wed', 'thu', 'fri'],
+  allowedHourStart: 9,
+  allowedHourEnd: 17,
+  timezone: 'Africa/Nairobi',
+  depositMethods: ['M-Pesa (STK Push)', 'PayPal', 'USDT (BEP20)', 'USDT (TRC20)', 'Pesapal', 'Bank transfer']
+};
+const HIDDEN_DEPOSIT_METHODS = ['sendwave', 'remitly'];
+let factsCache = { at: 0, data: null };
+
+async function getLiveFacts() {
+  if (factsCache.data && Date.now() - factsCache.at < 5 * 60 * 1000) return factsCache.data;
+  const facts = { ...FACT_DEFAULTS };
+  try {
+    const db = getDb();
+    const [fin, sched, methods] = await Promise.all([
+      db.collection('platformSettings').doc('financial').get(),
+      db.collection('settings').doc('withdrawalSchedule').get(),
+      db.collection('paymentMethods').get()
+    ]);
+    const num = (v, d) => (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
+    if (fin.exists) {
+      const d = fin.data() || {};
+      facts.withdrawMinAmount = num(d.withdrawMinAmount, facts.withdrawMinAmount);
+      facts.withdrawMaxAmount = num(d.withdrawMaxAmount, facts.withdrawMaxAmount);
+      facts.withdrawFeeRate = num(d.withdrawFeeRate, facts.withdrawFeeRate);
+      facts.transferFeeRate = num(d.transferFeeRate, facts.transferFeeRate);
+      facts.investmentDailyRate = num(d.investmentDailyRate, facts.investmentDailyRate);
+    }
+    if (sched.exists) {
+      const d = sched.data() || {};
+      if (Array.isArray(d.allowedDays) && d.allowedDays.length) facts.allowedDays = d.allowedDays;
+      facts.allowedHourStart = num(d.allowedHourStart, facts.allowedHourStart);
+      facts.allowedHourEnd = num(d.allowedHourEnd, facts.allowedHourEnd);
+      if (d.timezone) facts.timezone = d.timezone;
+    }
+    const names = [];
+    methods.forEach((doc) => {
+      const m = doc.data() || {};
+      const name = String(m.name || '').trim();
+      const status = String(m.status || 'active').toLowerCase();
+      if (!name || status !== 'active') return;
+      if (HIDDEN_DEPOSIT_METHODS.some((h) => name.toLowerCase().replace(/\s+/g, '').includes(h))) return;
+      if (!names.includes(name)) names.push(name);
+    });
+    if (names.length) facts.depositMethods = names;
+  } catch (error) {
+    console.error('[ai-support-assistant] could not load live platform facts, using defaults', error?.message || error);
+  }
+  factsCache = { at: Date.now(), data: facts };
+  return facts;
+}
+
+const pctLabel = (rate) => `${Number((Number(rate) * 100).toFixed(2))}%`;
+const hourLabel = (h) => {
+  const hr = Math.floor(Number(h));
+  const suffix = hr >= 12 ? 'PM' : 'AM';
+  return `${hr % 12 === 0 ? 12 : hr % 12}:00 ${suffix}`;
+};
+const DAY_NAMES = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+const daysLabel = (days) => (days || []).map((d) => DAY_NAMES[String(d).toLowerCase()] || d).join(', ');
+
+function buildKnowledgeBase(f) {
+  return `
+STARLIFE KNOWLEDGE BASE (live values from the platform settings):
+
+=== DEPOSITS ===
+- Deposit methods currently available: ${f.depositMethods.join(', ')}
+- M-Pesa STK Push is the recommended way for Kenyan users: enter your phone number and amount, then enter your M-Pesa PIN on the prompt that appears on your phone.
+- For other methods, open the Deposit page to see the payment details, pay, then submit your transaction reference as proof. Admin verifies it and adds the funds to your main balance.
+- Do NOT quote any Till number, wallet address or account number. Always tell users to copy payment details from the Deposit page.
+
+=== INVESTMENTS ===
+- Minimum investment: $10 USD, Maximum: $800,000 USD
+- Daily profit: ${pctLabel(f.investmentDailyRate)} of active investment (platform default; some accounts may have a custom rate)
+- Example: $100 investment earns $${(100 * f.investmentDailyRate).toFixed(2)} every day
+- Fund your main balance first (deposit approved by admin), then invest from the Invest tab. KYC is required.
+
+=== WITHDRAWALS ===
+- Minimum withdrawal: $${f.withdrawMinAmount} USD, maximum: $${f.withdrawMaxAmount} USD per request
+- Processing fee: ${pctLabel(f.withdrawFeeRate)} of the amount (some accounts may have a different or waived fee). The fee is paid separately by an M-Pesa STK Push prompt when the user confirms the withdrawal.
+- Requires KYC verification and the 6-digit withdrawal PIN
+- Withdrawal days/hours: ${daysLabel(f.allowedDays)}, ${hourLabel(f.allowedHourStart)} to ${hourLabel(f.allowedHourEnd)} (${f.timezone} time). Not available on holidays.
+- Only one withdrawal per day.
+- Settlement: T+48 hours excluding weekends and holidays after the request. Bank charges may apply.
+- Withdrawals are blocked while a loan is overdue.
+
+=== TRANSFERS / GIFTS ===
+- Send cash to another member (${pctLabel(f.transferFeeRate)} fee) or points (free). Needs the receiver's Member ID and your withdrawal PIN.
+
+=== SHAREHOLDER PROGRAM ===
+- Minimum stake: $25 USD (from main balance), approved by admin
+- Annual profit pool: $2,000,000 shared in proportion to stake
+- Earnings locked for 6 months from first stake
+
+=== REFERRAL PROGRAM ===
+- 3 levels, paid when a referred member's investment becomes active
+- Level 1: 10% of the investment, Level 2: 5%, Level 3: 2%
+
+=== SAVINGS WALLET ===
+- Savings: deducted from main balance, earns 3% daily for 30 days (locked)
+- Savings Vault: 30/60/90 days with 5%/8%/12% bonus
+
+=== LOANS ===
+- Loan limit: total invested + shareholder stake
+- Terms: 7 days (10% interest), 14 days (20%), 30 days (30%). Interest is deducted upfront.
+- One active loan at a time. Late fee: 5% every 7 days overdue; withdrawals restricted until repaid. 3 defaults restricts loan access.
+
+=== KYC ===
+- Required before investing/withdrawing. Upload a clear photo of National ID, Passport or Driver's License; admin reviews within 24 hours.
+
+=== REWARDS ===
+- Daily Check-in: +5 points (streak bonuses), Spin Wheel, Scratch Card, Lucky Draw, Prize Codes, Surveys
+
+=== SUPPORT ===
+- Email: support@starlifeadvert.com
+- Ticket system in the Support tab; typical reply within 24 hours
+`;
+}
+
 async function generateSupportReply({ userMessage, conversationHistory }) {
   const apiKey = process.env.GROQ_API_KEY;
-  const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+  const model = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
   const baseUrl = (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, '');
 
   if (!apiKey) {
@@ -297,53 +425,7 @@ async function generateSupportReply({ userMessage, conversationHistory }) {
     historyText += '\nNow continue naturally based on the above conversation.\n';
   }
 
-  const knowledgeBase = `
-STARLIFE KNOWLEDGE BASE (UPDATED DEC 2024):
-
-=== INVESTMENTS ===
-- Minimum investment: $10 USD, Maximum: $800,000 USD
-- Daily profit: 2% of active investment (credited daily)
-- Example: $100 investment earns $2 every day
-- Investments approved by admin within 24 hours
-
-=== WITHDRAWALS ===
-- Minimum withdrawal: $10 USD, Processing fee: 10%
-- Requires KYC verification and 6-digit PIN
-- Processing time: within 24 hours after admin approval
-
-=== SHAREHOLDER PROGRAM ===
-- Minimum stake: $25 USD
-- Annual profit pool: $2,000,000
-- Lock period: 6 months from first stake
-
-=== REFERRAL PROGRAM ===
-- Level 1: 10% of referral's first investment
-- Level 2: 5%, Level 3: 2%
-
-=== SAVINGS WALLET ===
-- Minimum deposit: $10, Lock: 30 days, Daily profit: 3%
-- Savings Vault: 30/60/90 days with 5%/8%/12% bonuses
-
-=== LOANS ===
-- Loan limit: total invested + shareholder stake
-- Terms: 7d (10% interest), 14d (20%), 30d (30%)
-- Late fee: 5% every 7 days overdue
-
-=== DEPOSIT METHODS ===
-- M-Pesa: Till 6034186, PayPal: starlife.payment@starlifeadvert.com
-- USDT: contact support for address
-
-=== KYC ===
-- Required before first withdrawal
-- Upload ID photo, admin reviews within 24h
-
-=== REWARDS ===
-- Daily Check-in: +5 points, Spin Wheel, Scratch Card, Lucky Draw, Prize Codes
-
-=== SUPPORT ===
-- Email: support@starlifeadvert.com
-- Ticket system in Support tab
-`;
+  const knowledgeBase = buildKnowledgeBase(await getLiveFacts());
 
   const systemPrompt = `You are Emy, a warm, enthusiastic, and highly engaging AI assistant for Starlife Advert.
 
@@ -407,10 +489,11 @@ Now respond naturally, helpfully, and warmly.`;
 function getFallbackReply(userMessage) {
   const lower = userMessage.toLowerCase();
   if (lower.includes('invest')) {
-    return { reply: "📈 To invest in Starlife, go to the Invest tab, enter an amount ($10–$800,000), choose your payment method, and submit your transaction reference. Admin approves within 24 hours, then you earn 2% daily! Would you like me to explain the daily profit calculation? 💰", category: 'invest' };
+    return { reply: "📈 To invest in Starlife, go to the Invest tab, enter an amount ($10–$800,000) from your main balance, and your daily profit starts once the investment is active. Fund your balance first from the Deposit page (M-Pesa STK Push is the quickest). Would you like me to explain the daily profit calculation? 💰", category: 'invest' };
   }
   if (lower.includes('withdraw')) {
-    return { reply: "💳 To withdraw, first complete KYC verification and set your 6-digit PIN in Profile. Then go to Withdraw tab, enter amount ($10+), choose method, and provide payment details. There's a 10% fee. Need help setting up your PIN or KYC? 🔐", category: 'withdraw' };
+    const f = factsCache.data || FACT_DEFAULTS;
+    return { reply: `💳 To withdraw, first complete KYC verification and set your 6-digit PIN in Profile. Then open the Withdraw tab, enter an amount ($${f.withdrawMinAmount}+), choose your method and payout details, and confirm. A ${pctLabel(f.withdrawFeeRate)} fee applies, paid by an M-Pesa STK prompt. Withdrawals run ${daysLabel(f.allowedDays)}, ${hourLabel(f.allowedHourStart)}–${hourLabel(f.allowedHourEnd)} (${f.timezone}) and settle in T+48 hours excluding weekends and holidays. Need help with your PIN or KYC? 🔐`, category: 'withdraw' };
   }
   if (lower.includes('shareholder') || lower.includes('stake')) {
     return { reply: "💎 The Shareholder Program requires a minimum stake of $25 from your main balance. You'll earn from the $2 million annual profit pool based on your stake proportion. Earnings are locked for 6 months. Want to know how the pool is distributed daily? 🌟", category: 'shareholder' };
