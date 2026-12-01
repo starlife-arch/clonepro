@@ -5,7 +5,7 @@ import { runNetlifyHandler } from './_lib/vercel-adapter.js';
 
 async function sendPaymentReceivedEmail(deposit) {
   if (!deposit.userEmail) return;
-  const transporter = nodemailer.createTransport({ host: 'smtp-relay.brevo.com', port: 587, secure: false, auth: { user: process.env.BREVO_SMTP_USER, pass: process.env.BREVO_SMTP_PASS } });
+  const transporter = nodemailer.createTransport({ host: 'smtp-relay.brevo.com', port: Number(process.env.SMTP_PORT || 2525), secure: false, auth: { user: process.env.BREVO_SMTP_USER, pass: process.env.BREVO_SMTP_PASS } });
   await transporter.sendMail({
     from: 'deposits@starlifeadvert.com', to: deposit.userEmail, subject: 'M-Pesa Payment Received',
     text: `Hello ${deposit.userName || 'Member'}, we received your M-Pesa payment. It is awaiting admin confirmation and your funds will be credited once approved.`
