@@ -3,7 +3,7 @@ import { getDb, admin } from './firebase.js';
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const cents = (n) => Math.floor(Number(n || 0) * 100) / 100;
 const todayKey = () => new Date().toISOString().slice(0, 10);
-const siteUrl = () => process.env.URL || process.env.SITE_URL || 'https://starlifeadvert.netlify.app';
+const siteUrl = () => process.env.RENDER_EXTERNAL_URL || process.env.URL || process.env.SITE_URL || 'https://starlifeadvert.netlify.app';
 
 async function sendPredictionEmail(type, to, data) {
   if (!to) return;
