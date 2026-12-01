@@ -132,7 +132,7 @@ export async function netlifyHandler(req, context) {
   // 2. Create SMTP transporter using Brevo
   const transporter = nodemailer.createTransport({
     host: 'smtp-relay.brevo.com',
-    port: 587,
+    port: Number(process.env.SMTP_PORT || 2525),
     secure: false, // true for 465, false for other ports
     auth: {
       user: process.env.BREVO_SMTP_USER,
