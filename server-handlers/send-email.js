@@ -2,6 +2,7 @@
 // Uses Nodemailer + Brevo SMTP (transactional emails)
 
 import { sendMail } from './_lib/mailer.js';
+import { getDb } from './_lib/firebase.js';
 import { formatSender, resolveSender, senderNameForAddress } from './_lib/senders.js';
 
 
@@ -152,7 +153,27 @@ export async function netlifyHandler(req, context) {
     const raw = String(value || '').trim();
     return raw ? raw.split(/\s+/)[0] : 'Member';
   };
-  const greetingName = firstName(data.name || data.userName || 'Member');
+  // Greeting name: use the name sent by the caller, but never a Firestore ID.
+  // If the name is missing or looks like an ID, look the member up by email.
+  const looksLikeId = (v) => /^[A-Za-z0-9_-]{20,}$/.test(String(v || '').trim());
+  let resolvedName = String(data.name || data.userName || '').trim();
+  if (!resolvedName || looksLikeId(resolvedName)) {
+    resolvedName = '';
+    try {
+      const addr = String(Array.isArray(to) ? to[0] : to || '').trim();
+      const users = getDb().collection('users');
+      let snap = await users.where('email', '==', addr).limit(1).get();
+      if (snap.empty && addr.toLowerCase() !== addr) snap = await users.where('email', '==', addr.toLowerCase()).limit(1).get();
+      if (!snap.empty) {
+        const u = snap.docs[0].data() || {};
+        const candidate = String(u.name || u.fullName || u.displayName || '').trim();
+        if (candidate && !looksLikeId(candidate)) resolvedName = candidate;
+      }
+    } catch (err) {
+      console.warn('[send-email] could not look up member name', err?.message || err);
+    }
+  }
+  const greetingName = firstName(resolvedName || 'Member');
 
   const fmtDateParts = (value) => {
     const dt = value ? new Date(value) : new Date();
