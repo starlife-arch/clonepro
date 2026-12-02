@@ -119,13 +119,27 @@ async function netlifyHandler(req, context) {
   const userId = payload.userId || payload.uid || 'anonymous';
   const memberId = payload.memberId || null;
   const userEmail = payload.email || payload.userEmail || '';
-  const userName = payload.name || payload.userName || memberId || userId;
+  let userName = String(payload.name || payload.userName || '').trim();
   let db = null;
   try {
     db = getDb();
   } catch (error) {
     console.error('[ai-support-assistant] firestore unavailable', error);
   }
+
+  // The chat sends the user's ID, not their name: look the name up so tickets and emails never show an ID.
+  if (!userName && db && userId !== 'anonymous') {
+    try {
+      const uSnap = await db.collection('users').doc(String(userId)).get();
+      if (uSnap.exists) {
+        const u = uSnap.data() || {};
+        userName = String(u.name || u.fullName || u.displayName || '').trim();
+      }
+    } catch (error) {
+      console.warn('[ai-support-assistant] could not look up user name', error?.message || error);
+    }
+  }
+  if (!userName) userName = 'Member';
 
   console.log('[ai-support-assistant] request received', { userId, messagePreview: userMessage.slice(0, 140) });
 
@@ -282,7 +296,7 @@ async function netlifyHandler(req, context) {
 // Values an admin can change (fees, withdrawal hours, payment methods) are read from Firestore
 // so the AI never quotes stale numbers. Defaults below match the app's own defaults.
 const FACT_DEFAULTS = {
-  withdrawMinAmount: 10,
+  withdrawMinAmount: 50,
   withdrawMaxAmount: 100000,
   withdrawFeeRate: 0.0549,
   transferFeeRate: 0.05,
@@ -370,7 +384,7 @@ STARLIFE KNOWLEDGE BASE (live values from the platform settings):
 - Requires KYC verification and the 6-digit withdrawal PIN
 - Withdrawal days/hours: ${daysLabel(f.allowedDays)}, ${hourLabel(f.allowedHourStart)} to ${hourLabel(f.allowedHourEnd)} (${f.timezone} time). Not available on holidays.
 - Only one withdrawal per day.
-- Settlement: T+48 hours excluding weekends and holidays after the request. Bank charges may apply.
+- Withdrawals are INSTANT: once the request is submitted and the fee is paid, the payout is sent right away during the withdrawal hours. There is no multi-day waiting period.
 - Withdrawals are blocked while a loan is overdue.
 
 === TRANSFERS / GIFTS ===
@@ -493,7 +507,7 @@ function getFallbackReply(userMessage) {
   }
   if (lower.includes('withdraw')) {
     const f = factsCache.data || FACT_DEFAULTS;
-    return { reply: `💳 To withdraw, first complete KYC verification and set your 6-digit PIN in Profile. Then open the Withdraw tab, enter an amount ($${f.withdrawMinAmount}+), choose your method and payout details, and confirm. A ${pctLabel(f.withdrawFeeRate)} fee applies, paid by an M-Pesa STK prompt. Withdrawals run ${daysLabel(f.allowedDays)}, ${hourLabel(f.allowedHourStart)}–${hourLabel(f.allowedHourEnd)} (${f.timezone}) and settle in T+48 hours excluding weekends and holidays. Need help with your PIN or KYC? 🔐`, category: 'withdraw' };
+    return { reply: `💳 To withdraw, first complete KYC verification and set your 6-digit PIN in Profile. Then open the Withdraw tab, enter an amount ($${f.withdrawMinAmount}+), choose your method and payout details, and confirm. A ${pctLabel(f.withdrawFeeRate)} fee applies, paid by an M-Pesa STK prompt. Withdrawals run ${daysLabel(f.allowedDays)}, ${hourLabel(f.allowedHourStart)}–${hourLabel(f.allowedHourEnd)} (${f.timezone}) and are paid out instantly. Need help with your PIN or KYC? 🔐`, category: 'withdraw' };
   }
   if (lower.includes('shareholder') || lower.includes('stake')) {
     return { reply: "💎 The Shareholder Program requires a minimum stake of $25 from your main balance. You'll earn from the $2 million annual profit pool based on your stake proportion. Earnings are locked for 6 months. Want to know how the pool is distributed daily? 🌟", category: 'shareholder' };
