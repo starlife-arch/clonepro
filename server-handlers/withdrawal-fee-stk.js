@@ -1,4 +1,5 @@
 import { getDb, admin } from './_lib/firebase.js';
+import { avenpayStkPush } from './_lib/avenpay.js';
 
 function normalizePhone(value) {
   // Accept 0740276456, 740276456, 254740276456, +254740276456, "0740 276 456", "+254-740-276-456"
@@ -44,8 +45,6 @@ export default async function handler(req, res) {
     }
 
     const phone = normalizePhone(phone_number);
-    const apiKey = process.env.AVENPAY_API_KEY;
-    if (!apiKey) return res.status(500).json({ success: false, error: 'AVENPAY_API_KEY is not configured' });
     const paymentId = 'withdrawal_fee_' + Date.now() + '_' + uid.slice(0, 6);
     paymentRef = db.collection('withdrawalFeePayments').doc(paymentId);
     const amountKES = Math.round(feeUSD * fx);
@@ -55,21 +54,12 @@ export default async function handler(req, res) {
       createdAt: admin.firestore.FieldValue.serverTimestamp()
     });
 
-    const form = new URLSearchParams({ x_api_key: apiKey, phone_number: phone, amount: String(amountKES) });
-    const response = await fetch('https://www.avenpay.co.ke/api/stk_push', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: form.toString()
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || String(data.status || '').toLowerCase() !== 'success' || !data.checkout_id) {
-      throw new Error(data.error || data.message || 'AvenPay did not return a checkout ID');
-    }
+    const { checkoutId } = await avenpayStkPush({ phone, amountKES, tag: 'avenpay-withdrawal-fee-stk' });
     await paymentRef.update({
-      checkoutId: data.checkout_id, status: 'pending',
+      checkoutId, status: 'pending',
       stkStartedAt: admin.firestore.FieldValue.serverTimestamp()
     });
-    return res.json({ success: true, paymentId, checkoutId: data.checkout_id, feeUSD, amountKES });
+    return res.json({ success: true, paymentId, checkoutId, feeUSD, amountKES });
   } catch (error) {
     if (paymentRef) await paymentRef.set({
       status: 'failed', failureReason: String(error.message || error),
