@@ -3299,8 +3299,10 @@ const API_BASE = 'https://clonepro.onrender.com';
 }
 .bell-wrap { display:flex !important;align-items:center;justify-content:center;min-width:36px;min-height:36px; }
 .bell-wrap .bell-ico { display:block !important;stroke:currentColor !important; }
-[data-theme="light"] .bell-wrap { color:#172033 !important; }
-[data-theme="light"] .bell-wrap .bell-ico { stroke:#172033 !important; }
+/* the top bar stays black in light mode, so the bell must be light */
+[data-theme="light"] .bell-wrap { color:#FFFFFF !important; }
+[data-theme="light"] .bell-wrap .bell-ico { stroke:#FFFFFF !important; }
+[data-theme="light"] #twofa-nudge-banner .btn-gh { background: rgba(255,255,255,.14) !important; color:#FFFFFF !important; border:1px solid rgba(255,255,255,.4) !important; }
 #dm-image-btn,#dm-gift-btn { color:var(--t1);line-height:1; }
 #dm-image-btn svg,#dm-gift-btn svg { display:block;flex:0 0 20px;width:20px;height:20px;pointer-events:none; }
 [data-theme="light"] #dm-image-btn { color:#1769aa !important;background:#f4f6fa !important;border-color:#667085 !important; }
